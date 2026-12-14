@@ -1,0 +1,61 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  @apply bg-bg text-fg font-sans antialiased;
+}
+
+* {
+  border-color: theme("colors.line");
+}
+
+::selection {
+  background: rgba(163, 230, 53, 0.25);
+}
+
+/* Thin, dark scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #252d39;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #313b4a;
+}
+
+/* Consistent focus ring for a11y */
+:focus-visible {
+  outline: 2px solid theme("colors.accent");
+  outline-offset: 2px;
+}
+
+@layer components {
+  .card {
+    @apply rounded-lg border border-line bg-surface;
+  }
+  .card-elevated {
+    @apply rounded-lg border border-line bg-elevated;
+  }
+  .input-base {
+    @apply w-full rounded-md border border-line bg-elevated px-3 py-2 text-sm text-fg placeholder:text-muted/70 focus:outline-none focus-visible:outline-2 focus-visible:outline-accent;
+  }
+  .label-base {
+    @apply mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted;
+  }
+}

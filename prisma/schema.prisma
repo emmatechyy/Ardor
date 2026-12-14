@@ -1,0 +1,747 @@
+// ARDOR — Prisma schema
+// PostgreSQL. Relational schema with constraints, indexes, soft deletion
+// and source provenance on all externally sourced records.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────── Enums ───────────────────────────────────────
+
+enum UserRole {
+  MEMBER
+  ADMIN
+  OWNER
+}
+
+enum ProjectStage {
+  IDEA
+  EARLY_STAGE
+  ESTABLISHED
+}
+
+enum GrowthObjective {
+  DEVELOPER_ADOPTION
+  USER_ADOPTION
+  PARTNERSHIPS
+  FUNDING
+  BRAND_AWARENESS
+  COMMUNITY_GROWTH
+  MARKET_EXPANSION
+}
+
+enum OpportunityType {
+  HACKATHON
+  GRANT
+  ACCELERATOR
+  INCUBATOR
+  FUNDING_PROGRAM
+  DEVELOPER_PROGRAM
+  ECOSYSTEM_INITIATIVE
+  EVENT
+  PARTNERSHIP_PROGRAM
+}
+
+enum ApplicationStatus {
+  OPEN
+  CLOSING_SOON
+  CLOSED
+  ROLLING
+  UNKNOWN
+}
+
+enum Freshness {
+  CURRENT
+  NEEDS_RECHECKING
+  POTENTIALLY_OUTDATED
+  EXPIRED
+  UNVERIFIED
+}
+
+enum VerificationStatus {
+  VERIFIED
+  UNVERIFIED
+  DISPUTED
+}
+
+enum MatchVerdict {
+  RECOMMENDED
+  DISMISSED
+  APPLIED
+  SAVED
+}
+
+enum SignalType {
+  OPPORTUNITY_DISCOVERED
+  DEADLINE_APPROACHING
+  COMPETITOR_ANNOUNCEMENT
+  PROJECT_UPDATED
+  ECOSYSTEM_NEWS
+  SAVED_ITEM_UPDATED
+  MATCH_FOUND
+}
+
+enum SignalSeverity {
+  INFO
+  IMPORTANT
+  URGENT
+}
+
+enum InsightStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum CampaignStatus {
+  DRAFT
+  PLANNED
+  ACTIVE
+  PAUSED
+  COMPLETED
+}
+
+enum ActivityStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+  BLOCKED
+  CANCELLED
+}
+
+enum SaveItemType {
+  PROJECT
+  OPPORTUNITY
+  COMMUNITY
+  ECOSYSTEM
+  INSIGHT
+}
+
+enum MonitorTargetType {
+  PROJECT
+  OPPORTUNITY
+  ECOSYSTEM
+  COMMUNITY
+  SOURCE
+  COMPETITOR
+}
+
+enum NotificationChannel {
+  IN_APP
+}
+
+enum DataOrigin {
+  MANUAL
+  SEED
+  INGESTED
+  INTEGRATION
+  USER_SUBMITTED
+}
+
+// ─────────────────────────────── Core identity ───────────────────────────────
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String
+  passwordHash   String
+  avatarUrl     String?
+  isAdmin       Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+
+  organizations  OrganizationMember[]
+  projects       ProjectMember[]
+  savedItems     SavedItem[]
+  notifications  Notification[]
+  auditEvents    AuditEvent[]
+  insights       Insight[]      @relation("InsightAuthor")
+  recommendations Recommendation[] @relation("RecommendationDismissedBy")
+  sessions       Session[]
+  aiQueries      AiQuery[]
+
+  @@index([email])
+  @@index([deletedAt])
+}
+
+model Session {
+  id         String   @id @default(cuid())
+  userId     String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  revokedAt  DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  deletedAt DateTime?
+
+  members OrganizationMember[]
+  projects Project[]
+  integrations Integration[]
+
+  @@index([name])
+  @@index([deletedAt])
+}
+
+model OrganizationMember {
+  id             String   @id @default(cuid())
+  organizationId String
+  userId         String
+  role           UserRole @default(MEMBER)
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+  @@index([organizationId, role])
+}
+
+// ─────────────────────────────── Source provenance ──────────────────────────
+
+model Source {
+  id          String   @id @default(cuid())
+  name        String
+  url         String?
+  kind        String   // rss | api | manual | web | integration
+  isTrusted   Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  opportunities Opportunity[]
+  communities   Community[]
+  projects      Project[]
+  signals       ProjectSignal[]
+  integrations  Integration[]
+
+  @@unique([name])
+}
+
+model Integration {
+  id             String       @id @default(cuid())
+  organizationId String?
+  projectId      String?
+  sourceId       String?
+  kind           String // e.g. "rss", "webhook", "api"
+  name           String
+  config         Json?
+  apiKeyHash     String?
+  enabled        Boolean      @default(false)
+  lastRunAt      DateTime?
+  lastStatus     String? // ok | error | unconfigured
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  source  Source?  @relation(fields: [sourceId], references: [id])
+  organization Organization? @relation(fields: [organizationId], references: [id])
+  project  Project? @relation(fields: [projectId], references: [id])
+
+  @@index([organizationId])
+  @@index([enabled])
+}
+
+// ─────────────────────────────── Projects ───────────────────────────────────
+
+model Project {
+  id                String    @id @default(cuid())
+  organizationId    String
+  name              String
+  slug              String    @unique
+  website           String?
+  shortDescription  String
+  description       String?
+  industry          String
+  stage             ProjectStage
+  technology        String[]
+  targetAudience    String?
+  growthObjective   GrowthObjective?
+  location          String?
+  launchStatus      String? // pre-launch | launched | private beta | public
+  logoUrl           String?
+  isPublic          Boolean   @default(false) // listed in Discover directory
+  visibility        String    @default("private") // private | org | public
+  sourceId          String? // provenance if externally sourced
+  dataOrigin        DataOrigin @default(MANUAL)
+  freshness         Freshness @default(CURRENT)
+  verification      VerificationStatus @default(UNVERIFIED)
+  lastCheckedAt     DateTime?
+  sourceRetrievedAt DateTime?
+  sourcePublishedAt DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  deletedAt         DateTime?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  source       Source?       @relation(fields: [sourceId], references: [id])
+  members      ProjectMember[]
+  categories   ProjectCategory[]
+  ecosystems   ProjectEcosystem[]
+  matches      ProjectMatch[]
+  signals      ProjectSignal[]
+  competitors  Competitor[]   @relation("WatchedFrom")
+  competitorsWatched Competitor[] @relation("CompetitorProject")
+  campaigns    Campaign[]
+  channels     DistributionChannel[]
+  monitoringRules MonitoringRule[]
+  recommendations Recommendation[]
+  insights     Insight[]
+  integrations Integration[]
+  aiQueries    AiQuery[]
+  @@index([name])
+  @@index([organizationId])
+  @@index([stage])
+  @@index([isPublic, deletedAt])
+  @@index([industry])
+  @@index([updatedAt])
+  @@index([deletedAt])
+}
+
+model ProjectMember {
+  id        String   @id @default(cuid())
+  projectId String
+  userId    String
+  role      UserRole @default(MEMBER)
+  title     String? // e.g. "Growth lead"
+  createdAt DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+}
+
+model ProjectCategory {
+  id        String @id @default(cuid())
+  projectId String
+  category  String
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, category])
+  @@index([category])
+}
+
+model Ecosystem {
+  id        String    @id @default(cuid())
+  slug      String    @unique
+  name      String
+  kind      String // technology | blockchain | developer-platform | startup-network | industry-community
+  website   String?
+  summary   String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  projects     ProjectEcosystem[]
+  opportunities OpportunityEcosystem[]
+  communities  CommunityEcosystem[]
+
+  @@index([name])
+  @@index([kind])
+}
+
+model ProjectEcosystem {
+  projectId   String
+  ecosystemId String
+
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  ecosystem Ecosystem @relation(fields: [ecosystemId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, ecosystemId])
+  @@index([ecosystemId])
+}
+
+// ─────────────────────────────── Opportunities ──────────────────────────────
+
+model Opportunity {
+  id                String           @id @default(cuid())
+  slug              String           @unique
+  title             String
+  organizer         String
+  description       String
+  type              OpportunityType
+  eligibility       String?
+  industries        String[]
+  technologies      String[]
+  deadline          DateTime?
+  applicationStatus ApplicationStatus @default(UNKNOWN)
+  applyUrl          String?
+  sourceId          String
+  dataOrigin        DataOrigin        @default(MANUAL)
+  freshness         Freshness         @default(NEEDS_RECHECKING)
+  verification      VerificationStatus @default(UNVERIFIED)
+  sourceUrl         String // original URL
+  sourceRetrievedAt DateTime
+  sourcePublishedAt DateTime?
+  lastCheckedAt     DateTime?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime         @updatedAt
+  deletedAt         DateTime?
+
+  source     Source   @relation(fields: [sourceId], references: [id])
+  categories OpportunityCategory[]
+  ecosystems OpportunityEcosystem[]
+  matches    ProjectMatch[]
+
+  @@index([deadline])
+  @@index([type])
+  @@index([applicationStatus])
+  @@index([sourceId, sourceRetrievedAt])
+  @@index([updatedAt])
+  @@index([deletedAt])
+}
+
+model OpportunityCategory {
+  id            String @id @default(cuid())
+  opportunityId String
+  category      String
+
+  opportunity Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+
+  @@unique([opportunityId, category])
+  @@index([category])
+}
+
+model OpportunityEcosystem {
+  opportunityId String
+  ecosystemId   String
+
+  opportunity Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  ecosystem   Ecosystem  @relation(fields: [ecosystemId], references: [id], onDelete: Cascade)
+
+  @@unique([opportunityId, ecosystemId])
+  @@index([ecosystemId])
+}
+
+// ─────────────────────────────── Communities ────────────────────────────────
+
+model Community {
+  id               String    @id @default(cuid())
+  slug             String    @unique
+  name             String
+  platform         String // discord | reddit | github | slack | x | forum | telegram | newsletter
+  audienceType     String // developers | founders | designers | researchers | general
+  category         String
+  website          String? // official community link
+  joinUrl          String?
+  summary          String?
+  dataOrigin       DataOrigin @default(MANUAL)
+  freshness        Freshness @default(NEEDS_RECHECKING)
+  verification     VerificationStatus @default(UNVERIFIED)
+  sourceId         String?
+  sourceUrl        String?
+  sourceRetrievedAt DateTime?
+  lastCheckedAt    DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  deletedAt        DateTime?
+
+  source     Source? @relation(fields: [sourceId], references: [id])
+  ecosystems CommunityEcosystem[]
+  channels   DistributionChannel[]
+
+  @@index([name])
+  @@index([platform])
+  @@index([category])
+  @@index([deletedAt])
+}
+
+model CommunityEcosystem {
+  communityId String
+  ecosystemId String
+
+  community Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  ecosystem Ecosystem @relation(fields: [ecosystemId], references: [id], onDelete: Cascade)
+
+  @@unique([communityId, ecosystemId])
+  @@index([ecosystemId])
+}
+
+model DistributionChannel {
+  id          String   @id @default(cuid())
+  projectId   String
+  name        String
+  kind        String // community | newsletter | social | event | content | direct-outreach
+  communityId String?
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  community Community? @relation(fields: [communityId], references: [id])
+  project   Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  campaigns CampaignChannel[]
+
+  @@unique([projectId, name])
+  @@index([projectId])
+}
+
+// ─────────────────────────────── Intelligence ───────────────────────────────
+
+model ProjectMatch {
+  id           String       @id @default(cuid())
+  projectId    String
+  opportunityId String
+  score        Int // 0–100 deterministic
+  reasons      Json // [{ factor, weight, detail }]
+  verdict      MatchVerdict @default(RECOMMENDED)
+  dismissedAt  DateTime?
+  feedback     String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  opportunity Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, opportunityId])
+  @@index([projectId, score])
+  @@index([opportunityId])
+  @@index([verdict])
+}
+
+model ProjectSignal {
+  id          String         @id @default(cuid())
+  projectId    String
+  type        SignalType
+  severity    SignalSeverity @default(INFO)
+  title        String
+  whatHappened String
+  whyItMatters String?
+  sourceUrl    String?
+  sourceId     String?
+  occurredAt   DateTime
+  readAt       DateTime?
+  createdAt    DateTime     @default(now())
+
+  project Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  source  Source?  @relation(fields: [sourceId], references: [id])
+
+  @@index([projectId, occurredAt])
+  @@index([type, occurredAt])
+  @@index([readAt])
+}
+
+model Competitor {
+  id                   String    @id @default(cuid())
+  projectId            String
+  competitorProjectId  String?
+  name                 String
+  website              String?
+  notes                String?
+  isArdorProject       Boolean   @default(false) // true when competitor is also on ARDOR
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  project           Project    @relation("WatchedFrom", fields: [projectId], references: [id], onDelete: Cascade)
+  competitorProject Project?   @relation("CompetitorProject", fields: [competitorProjectId], references: [id], onDelete: SetNull)
+  announcements     CompetitorAnnouncement[]
+
+  @@unique([projectId, name])
+  @@index([projectId])
+}
+
+model CompetitorAnnouncement {
+  id           String   @id @default(cuid())
+  competitorId String
+  title        String
+  summary      String?
+  url          String?
+  announcedAt  DateTime
+  createdAt    DateTime @default(now())
+
+  competitor Competitor @relation(fields: [competitorId], references: [id], onDelete: Cascade)
+
+  @@index([competitorId, announcedAt])
+}
+
+model Recommendation {
+  id         String   @id @default(cuid())
+  projectId   String
+  kind       String // project | opportunity | community | ecosystem | channel
+  refId      String   // id of the recommended entity
+  title      String
+  subtitle   String?
+  score      Int      @default(0)
+  reason     String
+  dismissedBy String?
+  dismissedAt DateTime?
+  createdAt  DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  dismissedByUser User? @relation("RecommendationDismissedBy", fields: [dismissedBy], references: [id])
+
+  @@index([projectId, kind])
+  @@index([dismissedAt])
+}
+
+model Insight {
+  id           String        @id @default(cuid())
+  projectId     String
+  authoredById  String?
+  status       InsightStatus @default(ACTIVE)
+  whatHappened  String
+  whyItMatters String
+  sourceUrl    String?
+  occurredAt    DateTime
+  relevance    String // why it's relevant to THIS project
+  nextStep     String // recommended action
+  isAiGenerated Boolean      @default(false)
+  createdAt    DateTime      @default(now())
+
+  project    Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  authoredBy User?   @relation("InsightAuthor", fields: [authoredById], references: [id])
+
+  @@index([projectId, occurredAt])
+  @@index([status])
+}
+
+model AiQuery {
+  id         String   @id @default(cuid())
+  projectId   String?
+  userId     String
+  prompt     String
+  answer     String
+  intent     String?
+  usedLiveAi Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([projectId])
+}
+
+// ─────────────────────────────── Campaigns ──────────────────────────────────
+
+model Campaign {
+  id             String         @id @default(cuid())
+  projectId       String
+  name           String
+  objective      String
+  targetAudience String
+  status         CampaignStatus @default(DRAFT)
+  startDate      DateTime?
+  endDate        DateTime?
+  notes          String?
+  results        String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  project  Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  activities CampaignActivity[]
+  channels  CampaignChannel[]
+
+  @@index([projectId, status])
+  @@index([updatedAt])
+}
+
+model CampaignActivity {
+  id          String         @id @default(cuid())
+  campaignId  String
+  title       String
+  details     String?
+  assigneeId  String? // ProjectMember userId
+  dueDate     DateTime?
+  status      ActivityStatus @default(TODO)
+  outcome     String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, status])
+  @@index([assigneeId])
+}
+
+model CampaignChannel {
+  id        String @id @default(cuid())
+  campaignId String
+  channelId String
+
+  campaign Campaign            @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  channel  DistributionChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, channelId])
+}
+
+// ─────────────────────────────── Saved / monitoring ─────────────────────────
+
+model SavedItem {
+  id        String       @id @default(cuid())
+  userId    String
+  itemType  SaveItemType
+  refId     String // polymorphic id — resolved per itemType in the service layer
+  note      String?
+  createdAt DateTime     @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, itemType, refId])
+  @@index([userId, itemType])
+  @@index([refId])
+}
+
+model MonitoringRule {
+  id         String             @id @default(cuid())
+  projectId   String
+  targetType MonitorTargetType
+  targetId   String? // polymorphic id — resolved per targetType in the service layer
+  signalTypes SignalType[]
+  enabled    Boolean            @default(true)
+  createdAt  DateTime           @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, enabled])
+  @@index([targetId])
+}
+
+model Notification {
+  id        String              @id @default(cuid())
+  userId    String
+  channel   NotificationChannel @default(IN_APP)
+  title     String
+  body      String
+  url       String?
+  readAt    DateTime?
+  createdAt DateTime            @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@index([userId, createdAt])
+}
+
+model AuditEvent {
+  id         String   @id @default(cuid())
+  userId     String?
+  action     String // e.g. "project.create"
+  entityType String
+  entityId   String?
+  orgId      String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([entityType, entityId])
+  @@index([orgId, createdAt])
+}
