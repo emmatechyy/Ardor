@@ -3,7 +3,8 @@ import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth/server";
 import { SaveButton } from "@/components/ui/save-button";
-import { Badge } from "@/components/ui/badge";
+import { Badge, StatusBadge } from "@/components/ui/badge";
+import { formatDate } from "@/lib/utils";
 import { ProjectCard } from "@/components/discovery/project-card";
 import { OpportunityCard } from "@/components/discovery/opportunity-card";
 
@@ -15,6 +16,12 @@ export default async function EcosystemPage({ params }: { params: Promise<{ slug
       projects: { include: { project: { include: { categories: true, ecosystems: { include: { ecosystem: true } } } } } },
       opportunities: { include: { opportunity: { include: { source: true, categories: true, ecosystems: { include: { ecosystem: true } } } } } },
       communities: { include: { community: true } },
+      updates: {
+        where: { deletedAt: null },
+        orderBy: [{ publishedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
+        take: 10,
+        include: { source: true },
+      },
     },
   });
   if (!ecosystem) notFound();
@@ -47,6 +54,27 @@ export default async function EcosystemPage({ params }: { params: Promise<{ slug
           </div>
         </div>
       </div>
+
+      <section className="mt-8">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Latest updates</h2>
+        {ecosystem.updates.length === 0 ? (
+          <p className="card mt-3 p-4 text-sm text-muted">No ingested updates yet.</p>
+        ) : (
+          <ul className="mt-3 space-y-3">
+            {ecosystem.updates.map((u) => (
+              <li key={u.id} className="card p-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusBadge status={u.verification} />
+                  <span className="text-2xs text-muted">{formatDate(u.publishedAt ?? u.sourceRetrievedAt)} · {u.source.name}</span>
+                </div>
+                <a href={u.url} target="_blank" rel="noopener noreferrer" className="mt-2 block text-sm font-medium hover:text-accent">{u.title} →</a>
+                {u.summary && <p className="mt-1 text-xs text-muted">{u.summary}</p>}
+                <p className="mt-2 text-2xs text-muted">Checked {formatDate(u.lastCheckedAt)}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <section className="mt-8">
         <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Projects ({publicProjects.length})</h2>

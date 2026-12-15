@@ -229,6 +229,7 @@ model Source {
   projects      Project[]
   signals       ProjectSignal[]
   integrations  Integration[]
+  ecosystemUpdates EcosystemUpdate[]
 
   @@unique([name])
 }
@@ -352,6 +353,7 @@ model Ecosystem {
   projects     ProjectEcosystem[]
   opportunities OpportunityEcosystem[]
   communities  CommunityEcosystem[]
+  updates      EcosystemUpdate[]
 
   @@index([name])
   @@index([kind])
@@ -744,4 +746,30 @@ model AuditEvent {
   @@index([userId, createdAt])
   @@index([entityType, entityId])
   @@index([orgId, createdAt])
+}
+
+/// News/announcement items ingested from feeds, with full provenance.
+model EcosystemUpdate {
+  id                String             @id @default(cuid())
+  ecosystemId       String
+  sourceId          String
+  title             String
+  summary           String?
+  url               String
+  publishedAt       DateTime?
+  dataOrigin        DataOrigin         @default(INGESTED)
+  freshness         Freshness          @default(CURRENT)
+  verification      VerificationStatus @default(UNVERIFIED)
+  sourceRetrievedAt DateTime
+  lastCheckedAt     DateTime?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  deletedAt         DateTime?
+
+  ecosystem Ecosystem @relation(fields: [ecosystemId], references: [id], onDelete: Cascade)
+  source    Source    @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, url])
+  @@index([ecosystemId, publishedAt])
+  @@index([deletedAt])
 }

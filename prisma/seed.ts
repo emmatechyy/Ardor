@@ -45,16 +45,37 @@ async function main() {
   });
 
   // ── Ecosystems ───────────────────────────────────────────────────────────
-  const ecosystems = ["Web3", "AI", "Developer Tools", "Climate"];
+  const ecosystems = ["Arc", "Web3", "AI", "Developer Tools", "Climate"];
+  const ecoSummaries: Record<string, string> = {
+    Arc: "Arc, Circle's EVM-compatible Layer 1 blockchain for stablecoin payments and financial markets. Projects, programmes and communities building on Arc.",
+  };
   const ecoMap = new Map<string, string>();
   for (const name of ecosystems) {
     const slug = name.toLowerCase().replace(/\s+/g, "-");
     const e = await db.ecosystem.upsert({
       where: { slug },
-      create: { slug, name, kind: "technology", summary: `${name} ecosystem — projects, programmes and communities.` },
-      update: {},
+      create: { slug, name, kind: "technology", summary: ecoSummaries[name] ?? `${name} ecosystem — projects, programmes and communities.` },
+      update: ecoSummaries[name] ? { summary: ecoSummaries[name] } : {},
     });
     ecoMap.set(name, e.id);
+  }
+
+  // ── Scheduled ingestion source (stays disabled until a feed URL is set) ──
+  const arcEco = await db.ecosystem.upsert({
+    where: { slug: "arc" },
+    create: { slug: "arc", name: "Arc", kind: "blockchain", summary: ecoSummaries.Arc },
+    update: {},
+  });
+  const arcSource = await upsertSource("Arc official updates", "https://www.arc.io/", "rss");
+  const arcFeedUrl = process.env.ARC_FEED_URL || null;
+  const arcCfg = { url: arcFeedUrl, ecosystemSlug: arcEco.slug, trust: "official" };
+  const arcInteg = await db.integration.findFirst({ where: { kind: "rss", name: "Arc official updates" } });
+  if (!arcInteg) {
+    await db.integration.create({
+      data: { kind: "rss", name: "Arc official updates", sourceId: arcSource.id, config: arcCfg, enabled: Boolean(arcFeedUrl), lastStatus: arcFeedUrl ? null : "unconfigured" },
+    });
+  } else if (arcFeedUrl) {
+    await db.integration.update({ where: { id: arcInteg.id }, data: { config: arcCfg, enabled: true, lastStatus: null } });
   }
 
   // ── Sources (official programme pages) ──────────────────────────────────

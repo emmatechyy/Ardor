@@ -20,6 +20,11 @@ export const env = {
   get appUrl(): string {
     return optional("NEXT_PUBLIC_APP_URL") ?? "http://localhost:3000";
   },
+  /** Shared secret for the scheduled ingestion endpoint. Undefined (disabled) if unset or too short. */
+  get cronSecret(): string | undefined {
+    const s = optional("CRON_SECRET");
+    return s && s.length >= 16 ? s : undefined;
+  },
   get isProd(): boolean {
     return process.env.NODE_ENV === "production";
   },

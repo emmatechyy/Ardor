@@ -4,6 +4,8 @@
 
 ARDOR is a Project Discovery and Distribution Intelligence Platform. It helps startups and established projects discover relevant opportunities, identify distribution channels, monitor their markets, and coordinate growth activities — with transparent, deterministic matching and full source provenance on every external record.
 
+ARDOR focuses on discovery across the **Arc** blockchain ecosystem (Circle's EVM-compatible Layer 1) and the wider ecosystem beyond it. Arc is a discovery focus, not a technical dependency.
+
 ARDOR is **not** a wallet, payment app, trading tool, or generic chatbot. It has no blockchain dependencies.
 
 ---
@@ -68,8 +70,19 @@ Seed creates a demo account (**`demo@ardor.dev` / `ChangeMe_123!`**), a demo org
 | `AI_BASE_URL`          | –        | OpenAI-compatible base URL (e.g. `https://api.openai.com/v1`)               |
 | `AI_MODEL`             | –        | Model name (default `gpt-4o-mini`)                                          |
 | `AI_API_KEY`           | –        | API key. **Unset ⇒ assistant answers deterministically from ARDOR data**    |
+| `CRON_SECRET`          | –        | 16+ char secret that protects `/api/cron/ingest`. Unset ⇒ ingestion disabled |
+| `ARC_FEED_URL`         | –        | Official Arc RSS/Atom feed (https). Applied by `npm run db:seed`            |
 | `SEED_USER_EMAIL`     | –        | Demo account email for seeding (default `demo@ardor.dev`)                   |
 | `SEED_USER_PASSWORD`   | –        | Demo account password (default `ChangeMe_123!`)                             |
+
+## Scheduled ecosystem ingestion
+
+`/api/cron/ingest` reads every enabled `Integration` row of kind `rss` and stores new items as `EcosystemUpdate` records (shown under *Latest updates* on the ecosystem page).
+
+- Sources marked `trust: "official"` are stored `VERIFIED`; all others `UNVERIFIED`. Records are never deleted.
+- Feeds are fetched over https only, with a 10 s timeout, a 1 MB cap, and no private/local hosts. Feed text is treated as untrusted.
+- Nothing runs until you set `CRON_SECRET` and a feed URL (`ARC_FEED_URL`, then `npm run db:seed`).
+- `vercel.json` schedules a daily run on Vercel. Elsewhere, call `GET /api/cron/ingest` with `Authorization: Bearer $CRON_SECRET`.
 
 ## Architecture
 

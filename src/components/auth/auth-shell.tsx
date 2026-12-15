@@ -13,6 +13,7 @@ export function AuthShell({ title, subtitle, children, footer }: { title: string
           <span className="flex h-8 w-8 items-center justify-center rounded-md bg-accent text-bg font-bold">A</span>
           <span className="text-lg font-semibold tracking-tight">ARDOR</span>
         </Link>
+        <p className="-mt-5 mb-8 text-sm text-muted">Discover projects on Arc and the wider ecosystem.</p>
         <div className="card p-6 sm:p-8">
           <h1 className="text-xl font-semibold">{title}</h1>
           <p className="mt-1 text-sm text-muted">{subtitle}</p>

@@ -7,7 +7,7 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "sw
 export const metadata: Metadata = {
   title: { default: "ARDOR — Discover what's next. Grow with direction.", template: "%s · ARDOR" },
   description:
-    "ARDOR is an intelligent platform that helps startups and established projects discover relevant opportunities, identify distribution channels, monitor their markets and coordinate growth activities.",
+    "ARDOR helps you discover projects on Arc and the wider ecosystem. It helps startups and established projects find relevant opportunities, identify distribution channels, monitor their markets and coordinate growth activities.",
 };
 
 export const viewport: Viewport = {
