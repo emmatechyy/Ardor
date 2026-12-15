@@ -5,6 +5,7 @@
   "description": "ARDOR — Project Discovery and Distribution Intelligence Platform",
   "scripts": {
     "dev": "next dev",
+    "postinstall": "prisma generate",
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",

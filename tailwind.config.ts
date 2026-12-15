@@ -24,7 +24,7 @@ const config: Config = {
         sans: ["var(--font-inter)", "system-ui", "-apple-system", "sans-serif"],
       },
       fontSize: {
-        "2xs": ["0.6875rem", { lineHeight: "1rem" }],
+        "2xs": ["0.75rem", { lineHeight: "1.0625rem" }],
       },
       boxShadow: {
         card: "0 1px 2px 0 rgb(0 0 0 / 0.3)",

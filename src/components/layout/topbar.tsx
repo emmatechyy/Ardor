@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, LogOut, Sparkles } from "lucide-react";
+import { Bell, LogOut, MessageSquare } from "lucide-react";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -66,7 +66,7 @@ export function Topbar({ user, unreadCount, notifications }: { user: SessionUser
         href="/assistant"
         className="hidden items-center gap-2 rounded-md border border-line px-3 py-1.5 text-sm text-muted hover:bg-elevated hover:text-fg sm:flex"
       >
-        <Sparkles size={15} className="text-accent" />
+        <MessageSquare size={15} />
         Assistant
       </Link>
 

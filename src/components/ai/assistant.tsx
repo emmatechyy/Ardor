@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Send, Sparkles } from "lucide-react";
+import { Send } from "lucide-react";
 
 const SUGGESTIONS = [
   "Find grants for my project",
@@ -89,9 +89,7 @@ export function Assistant({ projects }: { projects: { id: string; name: string }
       {answer && (
         <div className="card mt-5 p-5">
           <div className="flex items-center justify-between gap-2 border-b border-line pb-2.5">
-            <p className="flex items-center gap-1.5 text-xs font-medium text-muted">
-              <Sparkles size={13} className="text-accent" /> Answer
-            </p>
+            <p className="text-xs font-medium text-muted">Answer</p>
             {meta && (
               <span className={`rounded-full border px-2 py-0.5 text-2xs ${meta.usedLiveAi ? "border-warning/40 text-warning" : "border-line text-muted"}`}>
                 {meta.usedLiveAi ? "AI-generated · grounded in ARDOR data" : "deterministic · from ARDOR data"}
