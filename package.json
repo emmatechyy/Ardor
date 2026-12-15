@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "next dev",
     "postinstall": "prisma generate",
-    "build": "next build",
+    "build": "DATABASE_URL=\"$DATABASE_URL_UNPOOLED\" prisma migrate deploy && next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
