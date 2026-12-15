@@ -1,7 +1,5 @@
 import { redirect } from "next/navigation";
-import { getSession } from "@/lib/auth/server";
 
-export default async function RootPage() {
-  const session = await getSession();
-  redirect(session ? "/discover" : "/login");
+export default function RootPage() {
+  redirect("/discover");
 }
