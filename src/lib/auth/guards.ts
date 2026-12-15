@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { readSessionToken, getSessionToken } from "@/lib/auth/session";
+import { getDefaultUser } from "@/lib/auth/default-user";
 import type { UserRole } from "@prisma/client";
 
 export class HttpError extends Error {
@@ -22,17 +22,9 @@ export function handleRouteError(e: unknown): NextResponse {
   return jsonError(500, "Something went wrong. Please try again.");
 }
 
-/** Authenticated user for API routes. */
-export async function requireUser(req: NextRequest) {
-  const token = getSessionToken(req);
-  if (!token) throw new HttpError(401, "Authentication required.");
-  const payload = await readSessionToken(token);
-  if (!payload) throw new HttpError(401, "Invalid or expired session.");
-  const user = await prisma.user.findFirst({
-    where: { id: payload.userId, deletedAt: null },
-  });
-  if (!user) throw new HttpError(401, "Account not found.");
-  return user;
+/** Standalone mode: API routes always act as the built-in default user. */
+export async function requireUser(_req: NextRequest) {
+  return getDefaultUser();
 }
 
 const ROLE_RANK: Record<UserRole, number> = { MEMBER: 0, ADMIN: 1, OWNER: 2 };
