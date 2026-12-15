@@ -1,0 +1,63 @@
+diff --git a/README.md b/README.md
+index d37dced..0cb2501 100644
+--- a/README.md
++++ b/README.md
+@@ -4,6 +4,8 @@
+ 
+ ARDOR is a Project Discovery and Distribution Intelligence Platform. It helps startups and established projects discover relevant opportunities, identify distribution channels, monitor their markets, and coordinate growth activities — with transparent, deterministic matching and full source provenance on every external record.
+ 
++ARDOR focuses on discovery across the **Arc** blockchain ecosystem (Circle's EVM-compatible Layer 1) and the wider ecosystem beyond it. Arc is a discovery focus, not a technical dependency.
++
+ ARDOR is **not** a wallet, payment app, trading tool, or generic chatbot. It has no blockchain dependencies.
+ 
+ ---
+diff --git a/prisma/seed.ts b/prisma/seed.ts
+index d6ab95e..903664a 100644
+--- a/prisma/seed.ts
++++ b/prisma/seed.ts
+@@ -45,14 +45,17 @@ async function main() {
+   });
+ 
+   // ── Ecosystems ───────────────────────────────────────────────────────────
+-  const ecosystems = ["Web3", "AI", "Developer Tools", "Climate"];
++  const ecosystems = ["Arc", "Web3", "AI", "Developer Tools", "Climate"];
++  const ecoSummaries: Record<string, string> = {
++    Arc: "Arc, Circle's EVM-compatible Layer 1 blockchain for stablecoin payments and financial markets. Projects, programmes and communities building on Arc.",
++  };
+   const ecoMap = new Map<string, string>();
+   for (const name of ecosystems) {
+     const slug = name.toLowerCase().replace(/\s+/g, "-");
+     const e = await db.ecosystem.upsert({
+       where: { slug },
+-      create: { slug, name, kind: "technology", summary: `${name} ecosystem — projects, programmes and communities.` },
+-      update: {},
++      create: { slug, name, kind: "technology", summary: ecoSummaries[name] ?? `${name} ecosystem — projects, programmes and communities.` },
++      update: ecoSummaries[name] ? { summary: ecoSummaries[name] } : {},
+     });
+     ecoMap.set(name, e.id);
+   }
+diff --git a/src/app/layout.tsx b/src/app/layout.tsx
+index c563aba..78b41ce 100644
+--- a/src/app/layout.tsx
++++ b/src/app/layout.tsx
+@@ -7,7 +7,7 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "sw
+ export const metadata: Metadata = {
+   title: { default: "ARDOR — Discover what's next. Grow with direction.", template: "%s · ARDOR" },
+   description:
+-    "ARDOR is an intelligent platform that helps startups and established projects discover relevant opportunities, identify distribution channels, monitor their markets and coordinate growth activities.",
++    "ARDOR helps you discover projects on Arc and the wider ecosystem. It helps startups and established projects find relevant opportunities, identify distribution channels, monitor their markets and coordinate growth activities.",
+ };
+ 
+ export const viewport: Viewport = {
+diff --git a/src/components/auth/auth-shell.tsx b/src/components/auth/auth-shell.tsx
+index 581686b..ec2f5aa 100644
+--- a/src/components/auth/auth-shell.tsx
++++ b/src/components/auth/auth-shell.tsx
+@@ -13,6 +13,7 @@ export function AuthShell({ title, subtitle, children, footer }: { title: string
+           <span className="flex h-8 w-8 items-center justify-center rounded-md bg-accent text-bg font-bold">A</span>
+           <span className="text-lg font-semibold tracking-tight">ARDOR</span>
+         </Link>
++        <p className="-mt-5 mb-8 text-sm text-muted">Discover projects on Arc and the wider ecosystem.</p>
+         <div className="card p-6 sm:p-8">
+           <h1 className="text-xl font-semibold">{title}</h1>
+           <p className="mt-1 text-sm text-muted">{subtitle}</p>

@@ -1,0 +1,563 @@
+diff --git a/.env.example b/.env.example
+index f12867f..d11c48a 100644
+--- a/.env.example
++++ b/.env.example
+@@ -10,6 +10,12 @@ SESSION_SECRET="replace-me-with-a-32-byte-random-secret-value"
+ NEXT_PUBLIC_APP_URL="http://localhost:3000"
+ NODE_ENV="development"
+ 
++# ─── Scheduled ingestion ─────────────────────────────────────────────────────
++# Secret for /api/cron/ingest (16+ chars, e.g. `openssl rand -base64 32`). Unset ⇒ endpoint disabled.
++CRON_SECRET=""
++# Optional official Arc RSS/Atom feed (https). Applied when you run `npm run db:seed`.
++ARC_FEED_URL=""
++
+ # ─── AI (optional — the assistant degrades to deterministic answers if unset) ─
+ # Provider-independent: any OpenAI-compatible chat completions endpoint works.
+ AI_PROVIDER="openai-compat"
+diff --git a/README.md b/README.md
+index 0cb2501..34d55f8 100644
+--- a/README.md
++++ b/README.md
+@@ -70,9 +70,20 @@ Seed creates a demo account (**`demo@ardor.dev` / `ChangeMe_123!`**), a demo org
+ | `AI_BASE_URL`          | –        | OpenAI-compatible base URL (e.g. `https://api.openai.com/v1`)               |
+ | `AI_MODEL`             | –        | Model name (default `gpt-4o-mini`)                                          |
+ | `AI_API_KEY`           | –        | API key. **Unset ⇒ assistant answers deterministically from ARDOR data**    |
++| `CRON_SECRET`          | –        | 16+ char secret that protects `/api/cron/ingest`. Unset ⇒ ingestion disabled |
++| `ARC_FEED_URL`         | –        | Official Arc RSS/Atom feed (https). Applied by `npm run db:seed`            |
+ | `SEED_USER_EMAIL`     | –        | Demo account email for seeding (default `demo@ardor.dev`)                   |
+ | `SEED_USER_PASSWORD`   | –        | Demo account password (default `ChangeMe_123!`)                             |
+ 
++## Scheduled ecosystem ingestion
++
++`/api/cron/ingest` reads every enabled `Integration` row of kind `rss` and stores new items as `EcosystemUpdate` records (shown under *Latest updates* on the ecosystem page).
++
++- Sources marked `trust: "official"` are stored `VERIFIED`; all others `UNVERIFIED`. Records are never deleted.
++- Feeds are fetched over https only, with a 10 s timeout, a 1 MB cap, and no private/local hosts. Feed text is treated as untrusted.
++- Nothing runs until you set `CRON_SECRET` and a feed URL (`ARC_FEED_URL`, then `npm run db:seed`).
++- `vercel.json` schedules a daily run on Vercel. Elsewhere, call `GET /api/cron/ingest` with `Authorization: Bearer $CRON_SECRET`.
++
+ ## Architecture
+ 
+ ```
+diff --git a/prisma/migrations/0002_ecosystem_updates/migration.sql b/prisma/migrations/0002_ecosystem_updates/migration.sql
+new file mode 100644
+index 0000000..7db348d
+--- /dev/null
++++ b/prisma/migrations/0002_ecosystem_updates/migration.sql
+@@ -0,0 +1,35 @@
++-- CreateTable
++CREATE TABLE "EcosystemUpdate" (
++    "id" TEXT NOT NULL,
++    "ecosystemId" TEXT NOT NULL,
++    "sourceId" TEXT NOT NULL,
++    "title" TEXT NOT NULL,
++    "summary" TEXT,
++    "url" TEXT NOT NULL,
++    "publishedAt" TIMESTAMP(3),
++    "dataOrigin" "DataOrigin" NOT NULL DEFAULT 'INGESTED',
++    "freshness" "Freshness" NOT NULL DEFAULT 'CURRENT',
++    "verification" "VerificationStatus" NOT NULL DEFAULT 'UNVERIFIED',
++    "sourceRetrievedAt" TIMESTAMP(3) NOT NULL,
++    "lastCheckedAt" TIMESTAMP(3),
++    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
++    "updatedAt" TIMESTAMP(3) NOT NULL,
++    "deletedAt" TIMESTAMP(3),
++
++    CONSTRAINT "EcosystemUpdate_pkey" PRIMARY KEY ("id")
++);
++
++-- CreateIndex
++CREATE UNIQUE INDEX "EcosystemUpdate_sourceId_url_key" ON "EcosystemUpdate"("sourceId", "url");
++
++-- CreateIndex
++CREATE INDEX "EcosystemUpdate_ecosystemId_publishedAt_idx" ON "EcosystemUpdate"("ecosystemId", "publishedAt");
++
++-- CreateIndex
++CREATE INDEX "EcosystemUpdate_deletedAt_idx" ON "EcosystemUpdate"("deletedAt");
++
++-- AddForeignKey
++ALTER TABLE "EcosystemUpdate" ADD CONSTRAINT "EcosystemUpdate_ecosystemId_fkey" FOREIGN KEY ("ecosystemId") REFERENCES "Ecosystem"("id") ON DELETE CASCADE ON UPDATE CASCADE;
++
++-- AddForeignKey
++ALTER TABLE "EcosystemUpdate" ADD CONSTRAINT "EcosystemUpdate_sourceId_fkey" FOREIGN KEY ("sourceId") REFERENCES "Source"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+diff --git a/prisma/schema.prisma b/prisma/schema.prisma
+index b168206..76dd4be 100644
+--- a/prisma/schema.prisma
++++ b/prisma/schema.prisma
+@@ -229,6 +229,7 @@ model Source {
+   projects      Project[]
+   signals       ProjectSignal[]
+   integrations  Integration[]
++  ecosystemUpdates EcosystemUpdate[]
+ 
+   @@unique([name])
+ }
+@@ -352,6 +353,7 @@ model Ecosystem {
+   projects     ProjectEcosystem[]
+   opportunities OpportunityEcosystem[]
+   communities  CommunityEcosystem[]
++  updates      EcosystemUpdate[]
+ 
+   @@index([name])
+   @@index([kind])
+@@ -745,3 +747,29 @@ model AuditEvent {
+   @@index([entityType, entityId])
+   @@index([orgId, createdAt])
+ }
++
++/// News/announcement items ingested from feeds, with full provenance.
++model EcosystemUpdate {
++  id                String             @id @default(cuid())
++  ecosystemId       String
++  sourceId          String
++  title             String
++  summary           String?
++  url               String
++  publishedAt       DateTime?
++  dataOrigin        DataOrigin         @default(INGESTED)
++  freshness         Freshness          @default(CURRENT)
++  verification      VerificationStatus @default(UNVERIFIED)
++  sourceRetrievedAt DateTime
++  lastCheckedAt     DateTime?
++  createdAt         DateTime           @default(now())
++  updatedAt         DateTime           @updatedAt
++  deletedAt         DateTime?
++
++  ecosystem Ecosystem @relation(fields: [ecosystemId], references: [id], onDelete: Cascade)
++  source    Source    @relation(fields: [sourceId], references: [id], onDelete: Cascade)
++
++  @@unique([sourceId, url])
++  @@index([ecosystemId, publishedAt])
++  @@index([deletedAt])
++}
+diff --git a/prisma/seed.ts b/prisma/seed.ts
+index 903664a..1adf02f 100644
+--- a/prisma/seed.ts
++++ b/prisma/seed.ts
+@@ -60,6 +60,24 @@ async function main() {
+     ecoMap.set(name, e.id);
+   }
+ 
++  // ── Scheduled ingestion source (stays disabled until a feed URL is set) ──
++  const arcEco = await db.ecosystem.upsert({
++    where: { slug: "arc" },
++    create: { slug: "arc", name: "Arc", kind: "blockchain", summary: ecoSummaries.Arc },
++    update: {},
++  });
++  const arcSource = await upsertSource("Arc official updates", "https://www.arc.io/", "rss");
++  const arcFeedUrl = process.env.ARC_FEED_URL || null;
++  const arcCfg = { url: arcFeedUrl, ecosystemSlug: arcEco.slug, trust: "official" };
++  const arcInteg = await db.integration.findFirst({ where: { kind: "rss", name: "Arc official updates" } });
++  if (!arcInteg) {
++    await db.integration.create({
++      data: { kind: "rss", name: "Arc official updates", sourceId: arcSource.id, config: arcCfg, enabled: Boolean(arcFeedUrl), lastStatus: arcFeedUrl ? null : "unconfigured" },
++    });
++  } else if (arcFeedUrl) {
++    await db.integration.update({ where: { id: arcInteg.id }, data: { config: arcCfg, enabled: true, lastStatus: null } });
++  }
++
+   // ── Sources (official programme pages) ──────────────────────────────────
+   const mlh = await upsertSource("mlh.io", "https://mlh.io/seasons/2026/events", "web");
+   const ethGlobal = await upsertSource("ethglobal.com", "https://ethglobal.com/events", "web");
+diff --git a/src/app/(app)/discover/ecosystems/[slug]/page.tsx b/src/app/(app)/discover/ecosystems/[slug]/page.tsx
+index 44d53cc..c666bd9 100644
+--- a/src/app/(app)/discover/ecosystems/[slug]/page.tsx
++++ b/src/app/(app)/discover/ecosystems/[slug]/page.tsx
+@@ -3,7 +3,8 @@ import Link from "next/link";
+ import { prisma } from "@/lib/prisma";
+ import { getSession } from "@/lib/auth/server";
+ import { SaveButton } from "@/components/ui/save-button";
+-import { Badge } from "@/components/ui/badge";
++import { Badge, StatusBadge } from "@/components/ui/badge";
++import { formatDate } from "@/lib/utils";
+ import { ProjectCard } from "@/components/discovery/project-card";
+ import { OpportunityCard } from "@/components/discovery/opportunity-card";
+ 
+@@ -15,6 +16,12 @@ export default async function EcosystemPage({ params }: { params: Promise<{ slug
+       projects: { include: { project: { include: { categories: true, ecosystems: { include: { ecosystem: true } } } } } },
+       opportunities: { include: { opportunity: { include: { source: true, categories: true, ecosystems: { include: { ecosystem: true } } } } } },
+       communities: { include: { community: true } },
++      updates: {
++        where: { deletedAt: null },
++        orderBy: [{ publishedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
++        take: 10,
++        include: { source: true },
++      },
+     },
+   });
+   if (!ecosystem) notFound();
+@@ -48,6 +55,27 @@ export default async function EcosystemPage({ params }: { params: Promise<{ slug
+         </div>
+       </div>
+ 
++      <section className="mt-8">
++        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Latest updates</h2>
++        {ecosystem.updates.length === 0 ? (
++          <p className="card mt-3 p-4 text-sm text-muted">No ingested updates yet.</p>
++        ) : (
++          <ul className="mt-3 space-y-3">
++            {ecosystem.updates.map((u) => (
++              <li key={u.id} className="card p-4">
++                <div className="flex flex-wrap items-center gap-2">
++                  <StatusBadge status={u.verification} />
++                  <span className="text-2xs text-muted">{formatDate(u.publishedAt ?? u.sourceRetrievedAt)} · {u.source.name}</span>
++                </div>
++                <a href={u.url} target="_blank" rel="noopener noreferrer" className="mt-2 block text-sm font-medium hover:text-accent">{u.title} →</a>
++                {u.summary && <p className="mt-1 text-xs text-muted">{u.summary}</p>}
++                <p className="mt-2 text-2xs text-muted">Checked {formatDate(u.lastCheckedAt)}</p>
++              </li>
++            ))}
++          </ul>
++        )}
++      </section>
++
+       <section className="mt-8">
+         <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Projects ({publicProjects.length})</h2>
+         {publicProjects.length === 0 ? (
+diff --git a/src/app/api/cron/ingest/route.ts b/src/app/api/cron/ingest/route.ts
+new file mode 100644
+index 0000000..efa65ed
+--- /dev/null
++++ b/src/app/api/cron/ingest/route.ts
+@@ -0,0 +1,22 @@
++import { NextRequest, NextResponse } from "next/server";
++import { timingSafeEqual } from "node:crypto";
++import { env } from "@/lib/env";
++import { runIngestion } from "@/services/ingest/ingest";
++
++export const dynamic = "force-dynamic";
++export const maxDuration = 60;
++
++function authorized(req: NextRequest): boolean {
++  const secret = env.cronSecret;
++  if (!secret) return false;
++  const got = Buffer.from(req.headers.get("authorization") ?? "");
++  const want = Buffer.from(`Bearer ${secret}`);
++  return got.length === want.length && timingSafeEqual(got, want);
++}
++
++/** Called by the scheduler (Vercel Cron sends `Authorization: Bearer $CRON_SECRET`). */
++export async function GET(req: NextRequest) {
++  if (!authorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
++  const results = await runIngestion();
++  return NextResponse.json({ ok: true, ranAt: new Date().toISOString(), results });
++}
+diff --git a/src/lib/env.ts b/src/lib/env.ts
+index 485e113..d4dc469 100644
+--- a/src/lib/env.ts
++++ b/src/lib/env.ts
+@@ -20,6 +20,11 @@ export const env = {
+   get appUrl(): string {
+     return optional("NEXT_PUBLIC_APP_URL") ?? "http://localhost:3000";
+   },
++  /** Shared secret for the scheduled ingestion endpoint. Undefined (disabled) if unset or too short. */
++  get cronSecret(): string | undefined {
++    const s = optional("CRON_SECRET");
++    return s && s.length >= 16 ? s : undefined;
++  },
+   get isProd(): boolean {
+     return process.env.NODE_ENV === "production";
+   },
+diff --git a/src/services/ingest/feed.test.ts b/src/services/ingest/feed.test.ts
+new file mode 100644
+index 0000000..6d6b7a2
+--- /dev/null
++++ b/src/services/ingest/feed.test.ts
+@@ -0,0 +1,48 @@
++import { describe, it, expect } from "vitest";
++import { parseFeed, isSafeFeedUrl } from "./feed";
++
++const NOW = new Date("2026-12-15T00:00:00Z");
++
++describe("parseFeed", () => {
++  it("parses RSS items, strips markup and decodes entities", () => {
++    const xml = `<rss><channel><item><title><![CDATA[Arc &amp; Friends]]></title>
++      <link>https://example.com/a</link><description>&lt;p&gt;Hello &lt;b&gt;world&lt;/b&gt;&lt;/p&gt;</description>
++      <pubDate>Tue, 15 Sep 2026 12:00:00 GMT</pubDate></item></channel></rss>`;
++    const [item] = parseFeed(xml, NOW);
++    expect(item.title).toBe("Arc & Friends");
++    expect(item.url).toBe("https://example.com/a");
++    expect(item.summary).toBe("Hello world");
++    expect(item.publishedAt?.toISOString()).toBe("2026-09-15T12:00:00.000Z");
++  });
++
++  it("parses Atom entries using the alternate link", () => {
++    const xml = `<feed><entry><title>Launch</title><link rel="self" href="https://example.com/self"/>
++      <link rel="alternate" href="https://example.com/post"/><updated>2026-09-16T00:00:00Z</updated></entry></feed>`;
++    const [item] = parseFeed(xml, NOW);
++    expect(item.url).toBe("https://example.com/post");
++  });
++
++  it("drops unsafe links, duplicates and untitled items; nulls far-future dates", () => {
++    const xml = `<rss><channel>
++      <item><title>Bad</title><link>javascript:alert(1)</link></item>
++      <item><title>Dup</title><link>https://e.com/x</link></item>
++      <item><title>Dup again</title><link>https://e.com/x</link></item>
++      <item><link>https://e.com/notitle</link></item>
++      <item><title>Future</title><link>https://e.com/f</link><pubDate>Mon, 01 Jan 2040 00:00:00 GMT</pubDate></item>
++    </channel></rss>`;
++    const items = parseFeed(xml, NOW);
++    expect(items.map((i) => i.url)).toEqual(["https://e.com/x", "https://e.com/f"]);
++    expect(items[1].publishedAt).toBeNull();
++  });
++});
++
++describe("isSafeFeedUrl", () => {
++  it("accepts public https hosts", () => {
++    expect(isSafeFeedUrl("https://www.example.com/feed.xml")).toBe(true);
++  });
++  it.each([
++    "http://example.com/feed", "https://localhost/feed", "https://127.0.0.1/feed",
++    "https://10.0.0.5/feed", "https://[::1]/feed", "https://user:pw@example.com/feed",
++    "https://example.com:8443/feed", "https://printer.local/feed", "not a url",
++  ])("rejects %s", (u) => expect(isSafeFeedUrl(u)).toBe(false));
++});
+diff --git a/src/services/ingest/feed.ts b/src/services/ingest/feed.ts
+new file mode 100644
+index 0000000..bb13068
+--- /dev/null
++++ b/src/services/ingest/feed.ts
+@@ -0,0 +1,95 @@
++/**
++ * Minimal, dependency-free RSS 2.0 / Atom reader plus URL safety checks.
++ * Feed content is UNTRUSTED: tags are stripped, lengths capped, URLs validated.
++ */
++export type FeedItem = {
++  title: string;
++  url: string;
++  summary: string | null;
++  publishedAt: Date | null;
++};
++
++const MAX_ITEMS = 50;
++const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
++
++function decodeEntities(s: string): string {
++  return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
++    if (e[0] === "#") {
++      const code = e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
++      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
++    }
++    return ENTITIES[e.toLowerCase()] ?? m;
++  });
++}
++
++function cleanText(raw: string, max: number): string {
++  const unwrapped = raw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1");
++  const text = decodeEntities(unwrapped).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
++  return text.length > max ? text.slice(0, max - 1) + "…" : text;
++}
++
++function firstTag(block: string, name: string): string | null {
++  const m = new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, "i").exec(block);
++  return m ? m[1] : null;
++}
++
++function safeHttpUrl(raw: string | null | undefined): string | null {
++  if (!raw) return null;
++  try {
++    const u = new URL(decodeEntities(raw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")).trim());
++    if ((u.protocol !== "https:" && u.protocol !== "http:") || u.username || u.password) return null;
++    return u.href.length <= 2000 ? u.href : null;
++  } catch {
++    return null;
++  }
++}
++
++function atomHref(block: string): string | null {
++  let fallback: string | null = null;
++  for (const tag of block.match(/<link\b[^>]*>/gi) ?? []) {
++    const href = /\bhref\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1];
++    if (!href) continue;
++    const rel = /\brel\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1];
++    if (!rel || rel === "alternate") return href;
++    fallback ??= href;
++  }
++  return fallback;
++}
++
++export function parseFeed(xml: string, now: Date = new Date()): FeedItem[] {
++  const blocks = xml.match(/<item\b[\s\S]*?<\/item>/gi) ?? xml.match(/<entry\b[\s\S]*?<\/entry>/gi) ?? [];
++  const seen = new Set<string>();
++  const items: FeedItem[] = [];
++  for (const b of blocks) {
++    const titleRaw = firstTag(b, "title");
++    const url = safeHttpUrl(firstTag(b, "link")) ?? safeHttpUrl(atomHref(b)) ?? safeHttpUrl(firstTag(b, "guid"));
++    const title = titleRaw ? cleanText(titleRaw, 200) : "";
++    if (!title || !url || seen.has(url)) continue;
++    seen.add(url);
++    const summaryRaw = firstTag(b, "description") ?? firstTag(b, "summary") ?? firstTag(b, "content");
++    const summary = summaryRaw ? cleanText(summaryRaw, 500) || null : null;
++    const dateRaw = firstTag(b, "pubDate") ?? firstTag(b, "published") ?? firstTag(b, "updated") ?? firstTag(b, "dc:date");
++    let publishedAt: Date | null = dateRaw ? new Date(cleanText(dateRaw, 64)) : null;
++    if (publishedAt && (isNaN(publishedAt.getTime()) || publishedAt.getTime() > now.getTime() + 2 * 86_400_000)) publishedAt = null;
++    items.push({ title, url, summary, publishedAt });
++    if (items.length >= MAX_ITEMS) break;
++  }
++  return items;
++}
++
++/** https only, no credentials, no odd ports, no IP literals or local hostnames. */
++export function isSafeFeedUrl(input: string): boolean {
++  let u: URL;
++  try {
++    u = new URL(input);
++  } catch {
++    return false;
++  }
++  if (u.protocol !== "https:" || u.username || u.password) return false;
++  if (u.port && u.port !== "443") return false;
++  const h = u.hostname.toLowerCase();
++  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal")) return false;
++  if (h.includes(":") || h.startsWith("[")) return false;
++  if (/^\d+\.\d+\.\d+\.\d+$/.test(h)) return false;
++  return h.includes(".");
++}
+diff --git a/src/services/ingest/ingest.ts b/src/services/ingest/ingest.ts
+new file mode 100644
+index 0000000..75d334e
+--- /dev/null
++++ b/src/services/ingest/ingest.ts
+@@ -0,0 +1,132 @@
++import { z } from "zod";
++import { prisma } from "@/lib/prisma";
++import { audit } from "@/lib/audit";
++import { env } from "@/lib/env";
++import { isSafeFeedUrl, parseFeed } from "./feed";
++
++/**
++ * Scheduled ingestion (phase 1): reads RSS/Atom feeds listed as enabled
++ * `Integration` rows (kind "rss") and stores items as `EcosystemUpdate`
++ * records with full provenance. Official sources are VERIFIED; everything
++ * else stays UNVERIFIED. Nothing is ever deleted.
++ */
++
++const MAX_BYTES = 1_000_000;
++const TIMEOUT_MS = 10_000;
++const MAX_REDIRECTS = 3;
++
++const configSchema = z.object({
++  url: z.string().url().nullish(),
++  ecosystemSlug: z.string().min(1),
++  trust: z.enum(["official", "third_party"]).default("third_party"),
++});
++
++export type IngestResult = {
++  integration: string;
++  status: "ok" | "error" | "unconfigured";
++  created: number;
++  updated: number;
++  error?: string;
++};
++
++async function readCapped(res: Response): Promise<string> {
++  const reader = res.body?.getReader();
++  if (!reader) return "";
++  const chunks: Uint8Array[] = [];
++  let total = 0;
++  for (;;) {
++    const { done, value } = await reader.read();
++    if (done) break;
++    total += value.byteLength;
++    if (total > MAX_BYTES) {
++      await reader.cancel();
++      throw new Error("response too large");
++    }
++    chunks.push(value);
++  }
++  return Buffer.concat(chunks).toString("utf8");
++}
++
++async function fetchFeed(startUrl: string): Promise<string> {
++  let url = startUrl;
++  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
++    if (!isSafeFeedUrl(url)) throw new Error("unsafe feed url");
++    const res = await fetch(url, {
++      redirect: "manual",
++      signal: AbortSignal.timeout(TIMEOUT_MS),
++      headers: {
++        "user-agent": `ARDOR-ingest/0.1 (+${env.appUrl})`,
++        accept: "application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.8",
++      },
++    });
++    if (res.status >= 300 && res.status < 400) {
++      const loc = res.headers.get("location");
++      if (!loc) throw new Error("redirect without location");
++      url = new URL(loc, url).href;
++      continue;
++    }
++    if (!res.ok) throw new Error(`http ${res.status}`);
++    return readCapped(res);
++  }
++  throw new Error("too many redirects");
++}
++
++export async function runIngestion(): Promise<IngestResult[]> {
++  const integrations = await prisma.integration.findMany({ where: { enabled: true, kind: "rss" } });
++  const results: IngestResult[] = [];
++
++  for (const integ of integrations) {
++    const result: IngestResult = { integration: integ.name, status: "ok", created: 0, updated: 0 };
++    try {
++      const cfg = configSchema.safeParse(integ.config);
++      if (!cfg.success || !cfg.data.url || !integ.sourceId) {
++        result.status = "unconfigured";
++      } else {
++        const ecosystem = await prisma.ecosystem.findFirst({ where: { slug: cfg.data.ecosystemSlug, deletedAt: null } });
++        if (!ecosystem) throw new Error(`ecosystem "${cfg.data.ecosystemSlug}" not found`);
++
++        const items = parseFeed(await fetchFeed(cfg.data.url));
++        const now = new Date();
++        const existing = new Set(
++          (await prisma.ecosystemUpdate.findMany({
++            where: { sourceId: integ.sourceId, url: { in: items.map((i) => i.url) } },
++            select: { url: true },
++          })).map((e) => e.url),
++        );
++        const verification = cfg.data.trust === "official" ? "VERIFIED" : "UNVERIFIED";
++
++        for (const item of items) {
++          await prisma.ecosystemUpdate.upsert({
++            where: { sourceId_url: { sourceId: integ.sourceId, url: item.url } },
++            create: {
++              ecosystemId: ecosystem.id,
++              sourceId: integ.sourceId,
++              title: item.title,
++              summary: item.summary,
++              url: item.url,
++              publishedAt: item.publishedAt,
++              dataOrigin: "INGESTED",
++              freshness: "CURRENT",
++              verification,
++              sourceRetrievedAt: now,
++              lastCheckedAt: now,
++            },
++            // Never overwrite verification: a reviewer may have set DISPUTED.
++            update: { title: item.title, summary: item.summary, publishedAt: item.publishedAt, freshness: "CURRENT", lastCheckedAt: now },
++          });
++          if (existing.has(item.url)) result.updated++;
++          else result.created++;
++        }
++      }
++    } catch (e) {
++      result.status = "error";
++      result.error = e instanceof Error ? e.message.slice(0, 200) : "unknown error";
++      console.error("[ingest] failed:", integ.name, e);
++    }
++
++    await prisma.integration.update({ where: { id: integ.id }, data: { lastRunAt: new Date(), lastStatus: result.status } });
++    await audit({ action: "ingest.run", entityType: "Integration", entityId: integ.id, metadata: { ...result } });
++    results.push(result);
++  }
++  return results;
++}
+diff --git a/vercel.json b/vercel.json
+new file mode 100644
+index 0000000..b408eac
+--- /dev/null
++++ b/vercel.json
+@@ -0,0 +1,3 @@
++{
++  "crons": [{ "path": "/api/cron/ingest", "schedule": "0 6 * * *" }]
++}
