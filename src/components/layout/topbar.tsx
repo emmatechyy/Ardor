@@ -1,8 +1,7 @@
 "use client";
 
-import { Bell, LogOut, MessageSquare } from "lucide-react";
+import { Bell, MessageSquare } from "lucide-react";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { SessionUser } from "./types";
 
@@ -15,14 +14,7 @@ export interface TopbarNotification {
 }
 
 export function Topbar({ user, unreadCount, notifications }: { user: SessionUser; unreadCount: number; notifications: TopbarNotification[] }) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
-
-  async function logout() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
-    router.refresh();
-  }
 
   return (
     <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-surface/95 px-4 backdrop-blur sm:px-6">
@@ -75,9 +67,6 @@ export function Topbar({ user, unreadCount, notifications }: { user: SessionUser
           {user.name.slice(0, 1).toUpperCase()}
         </span>
         <span className="text-sm">{user.name.split(" ")[0]}</span>
-        <button onClick={logout} className="rounded p-1.5 text-muted hover:bg-elevated hover:text-fg" aria-label="Log out">
-          <LogOut size={15} />
-        </button>
       </div>
     </header>
   );
