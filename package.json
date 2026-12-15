@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "next dev",
     "postinstall": "prisma generate",
-    "build": "DATABASE_URL=\"$DATABASE_URL_UNPOOLED\" prisma migrate deploy && next build",
+    "build": "DATABASE_URL=\"$DATABASE_URL_UNPOOLED\" prisma migrate deploy && (DATABASE_URL=\"$DATABASE_URL_UNPOOLED\" tsx prisma/seed.ts || echo \"Seed step failed; continuing build\") && next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
